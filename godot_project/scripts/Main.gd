@@ -19,9 +19,12 @@ var touch_held := false
 var companion_save_path := "user://companion.json"
 var fish_model_variant := 0
 var wallpaper_mode := false
+var low_memory_mode := false
 var wallpaper_mode_override := false # repeatable desktop/service-state testing
 var wallpaper_bridge
 var tank_room: Node3D
+var pond_camera: Camera3D
+var backdrop: CanvasLayer
 var room_layout_key := ""
 var depth_lighting_key := ""
 var fill_light: DirectionalLight3D
@@ -35,6 +38,7 @@ func _ready() -> void:
 	add_child(wallpaper_bridge)
 	wallpaper_mode = wallpaper_mode_override or wallpaper_bridge.wallpaper
 	Engine.max_fps = 60 if wallpaper_mode else 120
+	Engine.physics_ticks_per_second = 60
 	care = preload("res://scripts/PetCompanion.gd").new()
 	care.name = "Companion"
 	care.save_path = companion_save_path
@@ -42,6 +46,14 @@ func _ready() -> void:
 	add_child(care)
 	care.delight.connect(_celebrate)
 	fish_model_variant = care.state.model_variant
+	pond_camera = Camera3D.new()
+	pond_camera.name = "PondCamera"
+	pond_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	pond_camera.keep_aspect = Camera3D.KEEP_HEIGHT
+	add_child(pond_camera)
+	backdrop = preload("res://scripts/AquariumBackdrop.gd").new()
+	add_child(backdrop)
+	apply_render_rate()
 	_spawn_fish()
 	care._apply_rest()
 	tank_room = preload("res://scripts/TankRoom.gd").new()
@@ -68,12 +80,14 @@ func _process(delta: float) -> void:
 
 func _spawn_fish() -> void:
 	for node in fish_nodes:
+		remove_child(node)
 		node.queue_free()
 	fish_nodes.clear()
 	var count := clampi(fish_count, 1, 3)
 	for i in count:
 		var fish := fish_scene.instantiate() as Node3D
 		fish.model_variant = fish_model_variant
+		fish.whole_fish_study = care != null and care.state.motion_profile == "fluid" and fish_model_variant < 2 and preload("res://scripts/GusaiRigAdapter.gd").available(fish_model_variant)
 		add_child(fish)
 		fish.position = Vector3(-(count - 1) * 0.35 + i * 0.7, 0.15 * i, 0)
 		fish.set("lane", i)
@@ -166,6 +180,7 @@ func _configure_swim_bounds() -> void:
 		if fish.has_method("set_swim_bounds"):
 			fish.set_swim_bounds(bounds_min, bounds_max)
 	_refresh_tank_room()
+	_update_pond_framing()
 
 func apply_companion_view() -> void:
 	if care == null:
@@ -177,8 +192,15 @@ func apply_companion_view() -> void:
 	var environment: Environment = $WorldEnvironment.environment
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = colour
+	if backdrop:
+		if care.state.backdrop_kind == "image" and backdrop.apply_image(care.state.backdrop_key, care.state.backdrop_fit, care.state.resting, colour):
+			environment.background_mode = Environment.BG_CANVAS
+			environment.background_canvas_max_layer = -1
+		else:
+			backdrop.clear_image()
 	RenderingServer.set_default_clear_color(colour)
 	_refresh_tank_room()
+	_apply_camera_view()
 
 func _refresh_tank_room() -> void:
 	if tank_room == null or care == null or fish_nodes.is_empty():
@@ -242,7 +264,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not play_mode:
 		if (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 			for fish in fish_nodes:
-				var point = _screen_to_plane(event.position, fish.position.z)
+				var point = _screen_to_fish_plane(event.position, fish.position)
 				if point != null and fish.brain and not fish.resting:
 					fish.brain.notice(point)
 					fish.retarget_time = minf(fish.retarget_time, 0.6)
@@ -270,8 +292,7 @@ func _set_touch_target(screen_pos: Vector2, active: bool) -> void:
 	# Preserve the fish's current depth while steering toward the touched x/y.
 	# This avoids every touch collapsing the animal onto the z=0 plane.
 	for fish in fish_nodes:
-		var z := fish.position.z
-		var world_target = _screen_to_plane(screen_pos, z)
+		var world_target = _screen_to_fish_plane(screen_pos, fish.position)
 		if world_target != null and fish.has_method("set_follow_target"):
 			fish.set_follow_target(world_target, active)
 
@@ -309,6 +330,7 @@ func set_fish_size(value: float) -> void:
 	for fish in fish_nodes:
 		if fish.has_method("set_visual_scale"):
 			fish.set_visual_scale(fish_visual_scale)
+	_update_pond_framing()
 
 func set_fish_animation_rate(value: float) -> void:
 	fish_animation_rate = clampf(value, 0.35, 1.8)
@@ -427,3 +449,153 @@ func set_fin_backend(value: String) -> void:
 	apply_fin_motion()
 	care.queue_preferences_save()
 	care.changed.emit()
+
+# An explicit experimental motion choice uses the same resident and care
+# preferences. Recreate the adapter because it captures a different rig pose.
+func refresh_motion_profile() -> void:
+	var old_position := Vector3.ZERO
+	var old_heading := Vector3.RIGHT
+	var old_orientation := Quaternion.IDENTITY
+	var old_speed := 0.0
+	var old_target := Vector3.ZERO
+	var old_follow := false
+	var old_follow_target := Vector3.ZERO
+	if not fish_nodes.is_empty():
+		var old = fish_nodes[0]
+		old_position = old.position
+		old_heading = old.heading
+		old_orientation = old.quaternion
+		old_speed = old.speed
+		old_target = old.wander_target
+		old_follow = old.follow_active
+		old_follow_target = old.follow_target
+	_spawn_fish()
+	if not fish_nodes.is_empty():
+		var fish = fish_nodes[0]
+		fish.position = fish._clamp_to_bounds(old_position)
+		fish.heading = old_heading
+		fish.quaternion = old_orientation
+		fish.speed = old_speed
+		fish.wander_target = fish._clamp_to_bounds(old_target)
+		if old_follow: fish.set_follow_target(old_follow_target)
+
+func set_motion_profile(value: String) -> void:
+	var profile := "fluid" if value == "fluid" else "classic"
+	if profile == care.state.motion_profile: return
+	care.state.motion_profile = profile
+	refresh_motion_profile()
+	care.queue_preferences_save()
+	care.changed.emit()
+
+func apply_render_rate() -> void:
+	if not wallpaper_mode:
+		Engine.max_fps = 120
+		Engine.physics_ticks_per_second = 60
+		return
+	var rate := 60
+	if care != null:
+		match care.state.wallpaper_rate:
+			"eco": rate = 30
+			"display":
+				var refresh := DisplayServer.screen_get_refresh_rate()
+				rate = clampi(roundi(refresh), 30, 144) if refresh > 0.0 else 120
+	if low_memory_mode: rate = mini(rate, 30)
+	Engine.max_fps = rate
+	# A high render cap alone is not high-frequency movement. Keep physics
+	# at least 60 Hz, and raise it with the opt-in display rate.
+	Engine.physics_ticks_per_second = maxi(60, rate)
+
+func set_wallpaper_rate(value: String) -> void:
+	care.state.wallpaper_rate = value if value in ["eco", "balanced", "display"] else "balanced"
+	apply_render_rate()
+	care.queue_preferences_save()
+	care.changed.emit()
+
+# Camera choice is independent of the tank/backwall choice. Preserve the
+# same world, fish, care history and side-camera swimming bounds.
+func active_scene_camera() -> Camera3D:
+	if care and care.state.camera_view == "pond" and is_instance_valid(pond_camera):
+		return pond_camera
+	return $Camera3D
+
+func _update_pond_framing() -> void:
+	if not is_instance_valid(pond_camera) or fish_nodes.is_empty(): return
+	var fish = fish_nodes[0]
+	var lo: Vector3 = fish.swim_bounds_min
+	var hi: Vector3 = fish.swim_bounds_max
+	var centre: Vector3 = (lo + hi) * 0.5
+	pond_camera.position = Vector3(centre.x, hi.y + 9.0, centre.z)
+	pond_camera.look_at(centre, Vector3.FORWARD)
+	var rect := get_viewport().get_visible_rect()
+	var aspect := maxf(rect.size.x / maxf(rect.size.y, 1.0), 0.1)
+	# Allow for the body trailing behind its head/pivot at screen edges.
+	var padding := 1.65 * fish_visual_scale
+	pond_camera.size = maxf(hi.z-lo.z+2.0*padding,(hi.x-lo.x+2.0*padding)/aspect)
+
+func _apply_camera_view() -> void:
+	if not is_instance_valid(pond_camera): return
+	_update_pond_framing()
+	var hud = get_node_or_null("AeroHUD")
+	if hud and hud.preview_page: return
+	active_scene_camera().make_current()
+
+func set_camera_view(mode: String) -> void:
+	care.state.camera_view = "pond" if mode == "pond" else "side"
+	_clear_touch_target()
+	_apply_camera_view()
+	care.queue_preferences_save()
+	care.changed.emit()
+
+func _screen_to_fish_plane(screen_pos: Vector2, fish_position: Vector3):
+	if care and care.state.camera_view == "pond" and is_instance_valid(pond_camera):
+		var ray_origin := pond_camera.project_ray_origin(screen_pos)
+		var ray_direction := pond_camera.project_ray_normal(screen_pos)
+		return Plane(Vector3.UP, fish_position.y).intersects_ray(ray_origin,ray_direction)
+	return _screen_to_plane(screen_pos, fish_position.z)
+
+func import_backdrop(path: String) -> bool:
+	if care == null or care.read_only: return false
+	var imported := preload("res://scripts/AquariumBackdrop.gd").import_image(path)
+	if not imported.ok:
+		care.message.emit(imported.error)
+		return false
+	care.state.backdrop_key = imported.key
+	care.state.backdrop_kind = "image"
+	apply_companion_view()
+	care.queue_preferences_save()
+	care.changed.emit()
+	return true
+
+func set_backdrop_kind(kind: String) -> void:
+	care.state.backdrop_kind = "image" if kind == "image" and not care.state.backdrop_key.is_empty() else "solid"
+	apply_companion_view()
+	care.queue_preferences_save()
+	care.changed.emit()
+
+func set_backdrop_fit(fit: String) -> void:
+	care.state.backdrop_fit = "contain" if fit == "contain" else "cover"
+	apply_companion_view()
+	care.queue_preferences_save()
+	care.changed.emit()
+
+func choose_backdrop_file() -> void:
+	if care == null or care.read_only: return
+	var dialog := FileDialog.new()
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	dialog.use_native_dialog = true
+	dialog.filters = PackedStringArray(["*.png ; PNG ; image/png","*.jpg,*.jpeg ; JPEG ; image/jpeg","*.webp ; WebP ; image/webp"])
+	add_child(dialog)
+	dialog.file_selected.connect(func(path):
+		import_backdrop(path)
+		dialog.queue_free()
+		_refresh_backdrop_picker_controls())
+	dialog.canceled.connect(func():
+		dialog.queue_free()
+		_refresh_backdrop_picker_controls())
+	dialog.popup_centered_ratio(0.85)
+
+func _refresh_backdrop_picker_controls() -> void:
+	var hud = get_node_or_null("AeroHUD")
+	if hud and hud.page_key=="Your world" and hud.modal.visible:
+		hud._show_world()

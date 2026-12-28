@@ -262,17 +262,34 @@ func _show_fish() -> void:
 
 func _show_world() -> void:
 	_open_page("Your world", "An open stage, or a little room with depth.")
+	_end_preview() # World choices need the actual scene camera, not a fish close-up.
 	_section("Scene")
 	_choices([["Showcase", "showcase"], ["Tank", "tank"]], care.state.view_mode, func(value): get_parent().set_view_mode(value))
+	_section("Viewpoint")
+	_choices([["Side", "side"], ["Pond · overhead", "pond"]], care.state.camera_view, func(value): get_parent().set_camera_view(value))
+	_section("Background")
+	_choices([["Solid", "solid"], ["Image", "image"]], care.state.backdrop_kind, func(value):
+		if value=="image" and care.state.backdrop_key.is_empty():
+			get_parent().choose_backdrop_file()
+		else: get_parent().set_backdrop_kind(value))
+	_button(modal_body, "Choose an image…", func(): get_parent().choose_backdrop_file())
+	_choices([["Fill screen", "cover"], ["Fit whole image", "contain"]], care.state.backdrop_fit, func(value): get_parent().set_backdrop_fit(value))
 	_colour_control("Backwall", "world", "backwall")
 	_button(modal_body, "Lighting  ›", _show_lighting)
 	_button(modal_body, "Depth & shadows  ›", _show_depth)
+	_section("Wallpaper frame target")
+	_choices([["Eco 30", "eco"], ["Balanced 60", "balanced"], ["Display rate", "display"]], care.state.wallpaper_rate, func(value): get_parent().set_wallpaper_rate(value))
+	_label(modal_body, "Display rate may use more power; actual refresh is device and launcher dependent.", 13, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if get_parent().wallpaper_bridge.supported():
 		_button(modal_body, "Set as live wallpaper", func(): get_parent().wallpaper_bridge.show_picker())
 
 func _show_motion() -> void:
 	_open_page("Movement", "A little personality, with room to wander.")
 	_fish_tabs("Motion")
+	if care.state.model_variant < 2 and GusaiAdapter.available(care.state.model_variant):
+		_section("Swim controller")
+		_choices([["Classic", "classic"], ["Fluid · experimental", "fluid"]], care.state.motion_profile, func(value): get_parent().set_motion_profile(value))
+		_label(modal_body, "Fluid uses the articulated body and feathered pectorals. Switch back any time.", 13, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_section("Fin motion")
 	var motion := CheckButton.new()
 	motion.text = "Reactive fins"
@@ -535,7 +552,7 @@ func _begin_preview() -> void:
 func _end_preview() -> void:
 	if not preview_page:
 		return
-	get_parent().get_node("Camera3D").make_current()
+	get_parent().active_scene_camera().make_current()
 	preview_camera.queue_free()
 	preview_camera = null
 	preview_page = false

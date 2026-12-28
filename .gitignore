@@ -35,3 +35,8 @@ godot_project/assets/portraits/*.png
 
 # Pinned, generated native extension (built by scripts/build-bone-cloth.py).
 godot_project/addons/bone_cloth/
+
+# Local motion laboratory: traces may contain licensed geometry and textures.
+godot_project/study-dump/
+godot_project/study_clip.json
+.local-home/

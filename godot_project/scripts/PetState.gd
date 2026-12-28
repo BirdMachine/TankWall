@@ -13,12 +13,18 @@ var look := 0
 var visits := 1
 var journal: Array = []
 var view_mode := "showcase"
+var camera_view := "side"
 var backwall := "14313eff"
+var backdrop_kind := "solid"
+var backdrop_key := ""
+var backdrop_fit := "cover"
 var model_variant := 0
 var personality := "curious"
 var live_fins := true
 var fin_freedom := 2.2
 var fin_backend := "water"
+var motion_profile := "classic"
+var wallpaper_rate := "balanced"
 var style := preload("res://scripts/AquariumStyle.gd").defaults()
 
 func initialize(now: float) -> void:
@@ -58,9 +64,9 @@ func to_data() -> Dictionary:
 	return {"version": 1, "pet_name": pet_name, "adopted_at": adopted_at,
 		"last_seen": last_seen, "bond": bond, "snacks": snacks, "games": games,
 		"refreshes": refreshes, "resting": resting, "look": look,
-		"visits": visits, "journal": journal, "view_mode": view_mode,
-		"backwall": backwall, "model_variant": model_variant, "personality": personality,
-		"live_fins": live_fins, "fin_freedom": fin_freedom, "fin_backend": fin_backend, "style": style.duplicate(true)}
+		"visits": visits, "journal": journal, "view_mode": view_mode, "camera_view": camera_view,
+		"backwall": backwall, "backdrop_kind": backdrop_kind, "backdrop_key": backdrop_key, "backdrop_fit": backdrop_fit, "model_variant": model_variant, "personality": personality,
+		"live_fins": live_fins, "fin_freedom": fin_freedom, "fin_backend": fin_backend, "motion_profile": motion_profile, "wallpaper_rate": wallpaper_rate, "style": style.duplicate(true)}
 
 func from_data(data: Dictionary, now: float) -> void:
 	pet_name = str(data.get("pet_name", "Miso")).strip_edges().left(24)
@@ -76,13 +82,24 @@ func from_data(data: Dictionary, now: float) -> void:
 	look = clampi(int(data.get("look", 0)), 0, 3)
 	visits = maxi(1, int(data.get("visits", 1)))
 	view_mode = "tank" if str(data.get("view_mode", "showcase")) == "tank" else "showcase"
+	camera_view = "pond" if str(data.get("camera_view", "side")) == "pond" else "side"
 	backwall = str(data.get("backwall", "14313eff"))
 	if not Color.html_is_valid(backwall):
 		backwall = "14313eff"
+	backdrop_kind = "image" if str(data.get("backdrop_kind", "solid"))=="image" else "solid"
+	backdrop_key = str(data.get("backdrop_key", ""))
+	if not preload("res://scripts/AquariumBackdrop.gd").key_valid(backdrop_key):
+		backdrop_key = ""
+		backdrop_kind = "solid"
+	backdrop_fit = "contain" if str(data.get("backdrop_fit", "cover"))=="contain" else "cover"
 	model_variant = clampi(int(data.get("model_variant", 0)), 0, 2)
 	personality = str(data.get("personality", "curious"))
 	live_fins = bool(data.get("live_fins", true))
 	fin_backend = "cloth" if str(data.get("fin_backend", "water")) == "cloth" else "water"
+	motion_profile = "fluid" if str(data.get("motion_profile", "classic")) == "fluid" else "classic"
+	wallpaper_rate = str(data.get("wallpaper_rate", "balanced"))
+	if wallpaper_rate not in ["eco", "balanced", "display"]:
+		wallpaper_rate = "balanced"
 	fin_freedom = clampf(float(data.get("fin_freedom", 2.2)), 0.5, 2.2)
 	style = preload("res://scripts/AquariumStyle.gd").sanitize(data.get("style", {}))
 	if personality not in ["curious", "calm", "dreamy"]:

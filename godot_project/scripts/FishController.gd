@@ -37,8 +37,11 @@ var thrust_effort := 0.6
 var pivot = PivotMotion.new()
 var departure_distance := 0.0
 var transported_dorsal := Vector3.UP
+var dorsal_recovery_sign := 1.0
 var resting := false
 var model_variant := 2
+var whole_fish_study := false
+var stroke_phase := 0.0
 var brain: Node
 
 func _ready() -> void:
@@ -68,7 +71,10 @@ func _try_imported_betta() -> void:
 	if model_variant < 2 and GusaiAdapter.available(model_variant):
 		rig_adapter = GusaiAdapter.new()
 		rig_adapter.variant = model_variant
+		rig_adapter.whole_fish_study = whole_fish_study
+		pivot.organic_mode = whole_fish_study
 	else:
+		whole_fish_study = false
 		rig_adapter = BettaRigAdapterScript.new()
 	add_child(rig_adapter)
 	using_imported_model = rig_adapter.attach_to(model_host)
@@ -91,7 +97,18 @@ func _set_placeholder_visible(value: bool) -> void:
 			node.visible = value
 
 func _physics_process(delta: float) -> void:
+	if whole_fish_study:
+		var frequency := lerpf(0.55, 1.65, clampf(speed / maxf(sprint_speed, 0.01), 0.0, 1.0))
+		stroke_phase = fposmod(stroke_phase + TAU * frequency * delta, TAU)
 	if resting:
+		# A rest interruption can arrive mid-pivot via the companion, an
+		# automation or a future motion API. Never retain its stale heading
+		# to resume after the fish has levelled out.
+		if pivot.active():
+			pivot.stage = "cruise"
+			pivot.bend = 0.0
+			pivot.cooldown = 0.35
+			departure_distance = 0.0
 		# Calm hovering is a chosen mode, never exhaustion or a care penalty.
 		speed = move_toward(speed, 0.0, delta * 1.5)
 		thrust_effort = lerpf(thrust_effort, 0.025, minf(delta * 3.0, 1.0))
@@ -163,12 +180,20 @@ func _physics_process(delta: float) -> void:
 		# inspection. Vary thrust rather than towing the fish at constant speed.
 		var glide := 0.42 + 0.58 * smoothstep(-0.15, 0.50, sin(gait_time * 2.1 + lane))
 		var requested_speed := (sprint_speed if follow_active else cruise_speed * glide) * arrival * turn_throttle
+		if whole_fish_study:
+			# The same traveling-wave phase governs the body's stroke and its
+			# thrust envelope. Pectorals retain authored low-effort motion.
+			var thrust_pulse := smoothstep(0.15, 0.92, absf(cos(stroke_phase - 2.2)))
+			var propulsion := sprint_speed * lerpf(0.72, 1.0, thrust_pulse) if follow_active else cruise_speed * lerpf(0.39, 1.0, thrust_pulse)
+			requested_speed = propulsion * arrival * turn_throttle
 		if pause_time > 0.0 and not follow_active:
 			requested_speed = cruise_speed * 0.025
 		if pivot.active():
 			# Brake hard before curling; retain a small forward drift. The exit
 			# stroke starts only after the nose has completed the reversal.
 			requested_speed = cruise_speed * (0.48 if pivot.stage == "release" else 0.035)
+			if whole_fish_study:
+				requested_speed = cruise_speed * (0.11 + 0.52 * smoothstep(0.52, 0.98, pivot.progress))
 			var braking := maxf(acceleration * 3.5, cruise_speed * 3.0)
 			speed = move_toward(speed, requested_speed, (acceleration if pivot.stage == "release" else braking) * delta)
 		else:
@@ -176,8 +201,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		speed = move_toward(speed, cruise_speed * 0.22, acceleration * delta)
 
+	var was_pivoting := pivot.active()
 	pivot.advance(delta, speed, cruise_speed)
-	if pivot.active():
+	if pivot.active() or (whole_fish_study and was_pivoting):
 		heading = pivot.heading
 		desired_heading = pivot.goal
 	# Reserve room for the nose before contact, including during a committed
@@ -213,7 +239,16 @@ func _turn_heading_toward(target_dir: Vector3, radians_per_second: float, delta:
 		heading = target_dir
 		return
 	var weight := minf(1.0, radians_per_second * delta / angle)
-	heading = heading.slerp(target_dir, weight).normalized()
+	if whole_fish_study:
+		var axis := heading.cross(target_dir)
+		if axis.length_squared() < 0.000001:
+			axis = transported_dorsal.slide(heading)
+			if axis.length_squared() < 0.000001:
+				axis = Vector3.UP.slide(heading)
+				if axis.length_squared() < 0.000001: axis = Vector3.RIGHT.slide(heading)
+		heading = heading.rotated(axis.normalized(), angle * weight).normalized()
+	else:
+		heading = heading.slerp(target_dir, weight).normalized()
 
 func _apply_swim_orientation(delta: float) -> void:
 	if heading.length_squared() < 0.0002:
@@ -231,7 +266,18 @@ func _apply_swim_orientation(delta: float) -> void:
 		upright = upright.normalized()
 		# Recover dorsal-up gradually after a dive; do not flip a transported
 		# frame instantaneously when its dorsal vector points downward.
-		up_reference = up_reference.slerp(upright, 1.0 - exp(-1.8 * delta)).normalized()
+		if whole_fish_study:
+			# Recover roll around the actual forward axis. At an almost
+			# inverted frame, preserve the previous recovery direction rather
+			# than letting an antiparallel vector choose a new one.
+			var recovery := up_reference.signed_angle_to(upright, heading)
+			if absf(recovery) > PI - 0.10:
+				recovery = dorsal_recovery_sign * absf(recovery)
+			elif absf(recovery) > 0.01:
+				dorsal_recovery_sign = signf(recovery)
+			up_reference = up_reference.rotated(heading, recovery * (1.0-exp(-1.8*delta))).normalized()
+		else:
+			up_reference = up_reference.slerp(upright, 1.0 - exp(-1.8 * delta)).normalized()
 	transported_dorsal = up_reference
 	var side := heading.cross(up_reference).normalized()
 	var dorsal := side.cross(heading).normalized()
@@ -241,16 +287,24 @@ func _apply_swim_orientation(delta: float) -> void:
 	# Actual turn motion retains a bank throughout a committed pivot; desired
 	# heading error disappears as soon as the turn has been completed.
 	var bank := clampf(-yaw_rate * 0.075, -0.20, 0.20)
+	if whole_fish_study:
+		bank = clampf(-yaw_rate * 0.12, -0.42, 0.42)
 	var target_basis := Basis(heading, dorsal, side)
 	target_basis = target_basis.rotated(heading, bank)
 
 	var blend := 1.0 - exp(-(24.0 if pivot.active() else orientation_response) * delta)
+	if whole_fish_study:
+		# Heading is already eased. Do not add a second lag between the
+		# direction of travel and the visible nose.
+		blend = 1.0
 	quaternion = quaternion.slerp(target_basis.get_rotation_quaternion(), blend).normalized()
 
 func _update_animation_speed() -> void:
 	if rig_adapter == null:
 		return
 	var ratio := thrust_effort
+	if whole_fish_study and model_variant < 2 and rig_adapter is GusaiAdapter:
+		rig_adapter.study_spine.phase = stroke_phase
 	# Cadence and body flex respond to speed; sustained curvature responds to
 	# actual angular velocity rather than oscillating the entire model root.
 	# Project the stored C bend onto the rendered fish's local turn plane.

@@ -5,6 +5,11 @@ const Driver = preload("res://scripts/GusaiPoseDriver.gd")
 const FinPhysics = preload("res://scripts/FinDynamics.gd")
 const MODELS := ["res://assets/models/gusai_betta/split_tail_mobile.glb", "res://assets/models/gusai_betta/big_tail_mobile.glb"]
 var variant := 0
+var whole_fish_study := false
+var study_spine = preload("res://scripts/GusaiStudySpine.gd").new()
+var study_curve := Vector2.ZERO
+var study_align_yaw := 0.0
+var study_fin_intent = preload("res://scripts/GusaiStudyFinIntent.gd").new()
 var model_root: Node3D
 var skeleton: Skeleton3D
 var animation_player: AnimationPlayer
@@ -47,6 +52,15 @@ func attach_to(host: Node3D) -> bool:
 	animation_player.seek(0.0, true)
 	animation_player.advance(0.0)
 	skeleton.force_update_all_bone_transforms()
+	# Both purchased animation clips reach a near-straight pose near 2.68s.
+	# Capture that pose for the motion study without changing authored assets.
+	if whole_fish_study:
+		animation_player.seek(minf(2.683333, animation_player.get_animation(selected).length - 0.01), true)
+		animation_player.advance(0.0)
+		study_spine.configure(skeleton)
+		animation_player.seek(0.0, true)
+		animation_player.advance(0.0)
+		skeleton.force_update_all_bone_transforms()
 	root_bone = skeleton.find_bone("Spine")
 	if root_bone >= 0:
 		root_position = skeleton.get_bone_pose_position(root_bone)
@@ -54,8 +68,17 @@ func attach_to(host: Node3D) -> bool:
 	var head := skeleton.find_bone("Head")
 	if head >= 0:
 		head_pivot = model_root.global_transform.affine_inverse() * skeleton.global_transform * skeleton.get_bone_global_pose(head).origin
+		if whole_fish_study and root_bone >= 0:
+			var forward := skeleton.get_bone_global_pose(head).origin - skeleton.get_bone_global_pose(root_bone).origin
+			forward.y = 0.0
+			if forward.length_squared() > 0.001:
+				forward = forward.normalized()
+				study_align_yaw = -atan2(forward.x, forward.z)
+				study_spine.model_right = Vector3.UP.cross(forward).normalized()
 	_prepare_tree(model_root)
 	fin_physics.configure(skeleton)
+	if whole_fish_study:
+		study_fin_intent.configure(skeleton, animation_player.get_animation(selected))
 	var driver := Driver.new()
 	driver.adapter = self
 	skeleton.add_child(driver)
@@ -112,6 +135,9 @@ func update_pose(delta := 0.0) -> void:
 	if root_bone >= 0:
 		skeleton.set_bone_pose_position(root_bone, root_position)
 		skeleton.set_bone_pose_rotation(root_bone, root_rotation)
+	if whole_fish_study:
+		study_spine.apply(skeleton, delta, study_curve, speed_ratio)
+		study_fin_intent.apply(skeleton, fin_physics.rays, delta, study_spine.curve.length(), speed_ratio)
 	var use_cloth: bool = live_fins and fin_backend == "cloth" and native_cloth.available()
 	native_cloth.update(use_cloth, fin_freedom, delta)
 	fin_physics.enabled = live_fins and not use_cloth
@@ -122,13 +148,13 @@ func _process(delta: float) -> void:
 	yaw = lerpf(yaw, target_yaw, 1.0 - exp(-9.0 * delta))
 	pitch = lerpf(pitch, target_pitch, 1.0 - exp(-9.0 * delta))
 	for material in materials:
-		material.set_shader_parameter("bend_yaw", yaw)
-		material.set_shader_parameter("bend_pitch", pitch)
+		material.set_shader_parameter("bend_yaw", 0.0 if whole_fish_study else yaw)
+		material.set_shader_parameter("bend_pitch", 0.0 if whole_fish_study else pitch)
 	if animation_player:
 		animation_player.speed_scale = animation_rate * lerpf(0.16, 1.15, clampf(speed_ratio, 0.0, 1.0))
 
 func apply_visual_scale(host: Node3D, value: float) -> void:
-	host.basis = Basis(Vector3.UP, PI * 0.5).scaled(Vector3.ONE * 0.20 * value)
+	host.basis = Basis(Vector3.UP, PI * 0.5 + (study_align_yaw if whole_fish_study else 0.0)).scaled(Vector3.ONE * 0.20 * value)
 	host.position = -(host.basis * head_pivot)
 
 func set_swim_motion(speed: float, yaw_rate: float, pitch_rate: float, rate: float, pivot_bend := 0.0, pivot_pitch := 0.0) -> void:
@@ -136,6 +162,8 @@ func set_swim_motion(speed: float, yaw_rate: float, pitch_rate: float, rate: flo
 	animation_rate = rate
 	target_yaw = clampf(yaw_rate * 0.055 + pivot_bend * 0.18, -0.35, 0.35)
 	target_pitch = clampf(pitch_rate * 0.04 + pivot_pitch * 0.15, -0.30, 0.30)
+	study_fin_intent.yaw_effort = yaw_rate
+	study_curve = Vector2(pivot_bend * 0.85 + yaw_rate * 0.065, pivot_pitch * 0.85 + pitch_rate * 0.065).limit_length(1.75)
 
 func set_body_tint(colour: Color) -> void:
 	for material in materials:

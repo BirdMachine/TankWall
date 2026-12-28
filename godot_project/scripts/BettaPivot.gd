@@ -3,6 +3,8 @@ extends RefCounted
 ## course while the posterior body stores curvature, then the fan catches up.
 
 var stage := "cruise"
+var organic_mode := false
+var progress := 0.0
 var clock := 0.0
 var cooldown := 0.0
 var start_heading := Vector3.RIGHT
@@ -35,6 +37,7 @@ func begin(from: Vector3, toward: Vector3, rate: float) -> void:
 	heading = start_heading
 	stage = "brake"
 	clock = 0.0
+	progress = 0.0
 	bend = 0.0
 
 func advance(delta: float, speed: float, cruise_speed: float) -> void:
@@ -42,6 +45,21 @@ func advance(delta: float, speed: float, cruise_speed: float) -> void:
 	if not active():
 		return
 	clock += delta
+	if organic_mode:
+		var total := clampf(duration + 0.26, 0.58, 1.12)
+		progress = clampf(clock / total, 0.0, 1.0)
+		var turn := smoothstep(0.10, 0.82, progress)
+		heading = start_heading.rotated(axis, angle * turn).normalized()
+		bend = turn_sign * peak_bend * smoothstep(0.02, 0.30, progress) * (1.0 - smoothstep(0.42, 1.0, progress))
+		if progress < 0.16: stage = "brake"
+		elif progress < 0.30: stage = "curl"
+		elif progress < 0.82: stage = "pivot"
+		else: stage = "release"
+		if progress >= 1.0:
+			stage = "cruise"
+			bend = 0.0
+			cooldown = 0.75
+		return
 	match stage:
 		"brake":
 			if speed < cruise_speed * 0.13 or clock >= 0.38:

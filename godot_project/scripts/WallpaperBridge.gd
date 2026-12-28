@@ -26,7 +26,9 @@ func _on_visibility(visible_now: bool) -> void:
 	get_tree().paused = not visible_now
 	if visible_now and get_parent().care:
 		get_parent().care.reload_from_disk()
+		get_parent().apply_render_rate()
 
 func _on_trim(level: int) -> void:
 	if level >= 10:
-		Engine.max_fps = 30
+		get_parent().low_memory_mode = true
+		get_parent().apply_render_rate()

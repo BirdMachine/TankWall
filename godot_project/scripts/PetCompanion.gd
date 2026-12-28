@@ -211,6 +211,10 @@ func reload_from_disk() -> void:
 	if prior.model_variant != state.model_variant:
 		get_parent().fish_model_variant = state.model_variant
 		get_parent()._spawn_fish()
+	elif prior.motion_profile != state.motion_profile:
+		get_parent().refresh_motion_profile()
+	if prior.wallpaper_rate != state.wallpaper_rate:
+		get_parent().apply_render_rate()
 	if prior.look != state.look or prior.style.fish != state.style.fish:
 		_apply_appearance()
 	if prior.resting != state.resting:
