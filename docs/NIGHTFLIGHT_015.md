@@ -1,0 +1,11 @@
+# Nightflight 0.15: more world, measurable motion
+
+An isolated next checkpoint after private Android 0.14. No change to the stable app, public distribution of purchased models, or existing care saves.
+
+- Display mode now reads **Flat** and **Aquarium** (legacy serialization tokens unchanged). Flat has a solid/image/three-colour gradient backdrop. Six authored quiet colorways, editable stops, vertical/diagonal/halo modes; the shader is static and scales to any viewport. Aquarium has its own wall color. Switching modes or camera keeps the saved Flat backdrop, physical-room settings, and resident intact; prior shared wall migrates to both.
+- Frame pacing is independent in foreground and wallpaper. App defaults to display rate; wallpaper keeps Balanced 60. Eco 30, Balanced 60, Display target with bounded reported refresh. Opt-in frame meter shows engine FPS/target/simulation tick count/reported display Hz. It is hidden and does no per-frame work by default; useful for device testing, not proof of physical scanout.
+- FTT's planted tank/biotope and betta rescue design direction is a good reference (https://www.youtube.com/@FishForThought). Plan a planted scene with purposeful sheltered areas and open swimming space, not a prop pile. No full editor yet.
+- Asset research: promising free CC BY plants include [Pala's Anubias](https://sketchfab.com/3d-models/plants-anubias-2ba1d06a191b437e848b81b2981a9e02) and [Valery.Li's Pond Weed](https://sketchfab.com/3d-models/pond-weed-b34ed521c5bb45ca9191b6213e1830d6); [Tiger lotus](https://sketchfab.com/3d-models/tiger-lotus-low-poly-63518df9ebfb439ebb92f58e89820d97) also looks promising. They are leads, not downloaded or license-audited assets. No purchase made, existing rig remains valuable. Need inspect asset license and geometry before importing.
+- Exact engine Godot 4.7.2 headless integration: gradient, frame meter, backdrop, motion profile, living tank, companion, customization, gallery/depth passed. Dummy renderer emitted null-material warnings during scene frees in some tests; actual GPU and Android screen measurement pending.
+
+The next engineering step is to explore lifelike, non-repetitive movement and a proper fixed habitat coordinate space. Keep high-quality paid assets private and retain Classic gait for comparison. No breeding, multiple residents, or aquarium editor in this flight.

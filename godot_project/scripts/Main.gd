@@ -25,6 +25,7 @@ var wallpaper_bridge
 var tank_room: Node3D
 var pond_camera: Camera3D
 var backdrop: CanvasLayer
+var frame_meter: CanvasLayer
 var room_layout_key := ""
 var depth_lighting_key := ""
 var fill_light: DirectionalLight3D
@@ -53,6 +54,8 @@ func _ready() -> void:
 	add_child(pond_camera)
 	backdrop = preload("res://scripts/AquariumBackdrop.gd").new()
 	add_child(backdrop)
+	frame_meter = preload("res://scripts/FrameMeter.gd").new()
+	add_child(frame_meter)
 	apply_render_rate()
 	_spawn_fish()
 	care._apply_rest()
@@ -185,7 +188,7 @@ func _configure_swim_bounds() -> void:
 func apply_companion_view() -> void:
 	if care == null:
 		return
-	var colour := Color.html(care.state.backwall)
+	var colour: Color = care.state.world_colour()
 	if care.state.resting:
 		colour = colour.darkened(0.60)
 	solid_background = colour
@@ -193,7 +196,11 @@ func apply_companion_view() -> void:
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = colour
 	if backdrop:
-		if care.state.backdrop_kind == "image" and backdrop.apply_image(care.state.backdrop_key, care.state.backdrop_fit, care.state.resting, colour):
+		if care.state.view_mode == "showcase" and care.state.backdrop_kind == "image" and backdrop.apply_image(care.state.backdrop_key, care.state.backdrop_fit, care.state.resting, colour):
+			environment.background_mode = Environment.BG_CANVAS
+			environment.background_canvas_max_layer = -1
+		elif care.state.view_mode == "showcase" and care.state.backdrop_kind == "gradient":
+			backdrop.apply_gradient(Color.html(care.state.gradient_top), Color.html(care.state.gradient_middle), Color.html(care.state.gradient_bottom), care.state.gradient_shape, care.state.resting)
 			environment.background_mode = Environment.BG_CANVAS
 			environment.background_canvas_max_layer = -1
 		else:
@@ -220,7 +227,10 @@ func set_view_mode(mode: String) -> void:
 	care._finish("A little room with a view." if mode == "tank" else "Just your fish and a quiet backwall.")
 
 func set_backwall(colour: Color) -> void:
-	care.state.backwall = colour.to_html()
+	if care.state.view_mode == "tank":
+		care.state.tank_backwall = colour.to_html()
+	else:
+		care.state.backwall = colour.to_html()
 	apply_companion_view()
 	care.queue_preferences_save()
 	care.changed.emit()
@@ -488,22 +498,33 @@ func set_motion_profile(value: String) -> void:
 	care.changed.emit()
 
 func apply_render_rate() -> void:
-	if not wallpaper_mode:
-		Engine.max_fps = 120
-		Engine.physics_ticks_per_second = 60
-		return
-	var rate := 60
+	var rate := 60 if wallpaper_mode else 120
 	if care != null:
-		match care.state.wallpaper_rate:
+		match care.state.wallpaper_rate if wallpaper_mode else care.state.foreground_rate:
 			"eco": rate = 30
+			"balanced": rate = 60
 			"display":
 				var refresh := DisplayServer.screen_get_refresh_rate()
-				rate = clampi(roundi(refresh), 30, 144) if refresh > 0.0 else 120
+				rate = clampi(roundi(refresh), 30, 144) if is_finite(refresh) and refresh > 0.0 else 120
 	if low_memory_mode: rate = mini(rate, 30)
 	Engine.max_fps = rate
 	# A high render cap alone is not high-frequency movement. Keep physics
 	# at least 60 Hz, and raise it with the opt-in display rate.
 	Engine.physics_ticks_per_second = maxi(60, rate)
+	if frame_meter and care:
+		frame_meter.set_enabled(care.state.show_frame_meter)
+
+func set_foreground_rate(value: String) -> void:
+	care.state.foreground_rate = value if value in ["eco", "balanced", "display"] else "display"
+	apply_render_rate()
+	care.queue_preferences_save()
+	care.changed.emit()
+
+func set_frame_meter(value: bool) -> void:
+	care.state.show_frame_meter = value
+	frame_meter.set_enabled(value)
+	care.queue_preferences_save()
+	care.changed.emit()
 
 func set_wallpaper_rate(value: String) -> void:
 	care.state.wallpaper_rate = value if value in ["eco", "balanced", "display"] else "balanced"
@@ -567,10 +588,37 @@ func import_backdrop(path: String) -> bool:
 	return true
 
 func set_backdrop_kind(kind: String) -> void:
-	care.state.backdrop_kind = "image" if kind == "image" and not care.state.backdrop_key.is_empty() else "solid"
+	care.state.backdrop_kind = "image" if kind == "image" and not care.state.backdrop_key.is_empty() else "gradient" if kind == "gradient" else "solid"
 	apply_companion_view()
 	care.queue_preferences_save()
 	care.changed.emit()
+
+func set_gradient_colour(key: String, colour: Color) -> void:
+	if key not in ["gradient_top", "gradient_middle", "gradient_bottom"]: return
+	care.state.set(key, colour.to_html(false)+"ff")
+	apply_companion_view()
+	care.queue_preferences_save()
+	care.changed.emit()
+
+func set_gradient_shape(shape: String) -> void:
+	if shape not in ["vertical", "diagonal", "halo"]: return
+	care.state.gradient_shape = shape
+	apply_companion_view()
+	care.queue_preferences_save()
+	care.changed.emit()
+
+func set_gradient_preset(preset: String) -> void:
+	var presets: Dictionary = preload("res://scripts/AquariumBackdrop.gd").GRADIENT_PRESETS
+	if preset not in presets: return
+	var colours: Array = presets[preset]
+	care.state.gradient_top = colours[0]+"ff"
+	care.state.gradient_middle = colours[1]+"ff"
+	care.state.gradient_bottom = colours[2]+"ff"
+	care.state.backdrop_kind = "gradient"
+	apply_companion_view()
+	care.queue_preferences_save()
+	care.changed.emit()
+	_refresh_backdrop_picker_controls()
 
 func set_backdrop_fit(fit: String) -> void:
 	care.state.backdrop_fit = "contain" if fit == "contain" else "cover"

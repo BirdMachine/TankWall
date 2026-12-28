@@ -213,7 +213,7 @@ func reload_from_disk() -> void:
 		get_parent()._spawn_fish()
 	elif prior.motion_profile != state.motion_profile:
 		get_parent().refresh_motion_profile()
-	if prior.wallpaper_rate != state.wallpaper_rate:
+	if prior.wallpaper_rate != state.wallpaper_rate or prior.foreground_rate != state.foreground_rate or prior.show_frame_meter != state.show_frame_meter:
 		get_parent().apply_render_rate()
 	if prior.look != state.look or prior.style.fish != state.style.fish:
 		_apply_appearance()

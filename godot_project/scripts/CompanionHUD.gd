@@ -261,25 +261,54 @@ func _show_fish() -> void:
 		_label(stack, "Selected" if selected else "Choose", 12, ACCENT if selected else GOLD)
 
 func _show_world() -> void:
-	_open_page("Your world", "An open stage, or a little room with depth.")
+	_open_page("Your world", "One little fish, two different worlds.")
 	_end_preview() # World choices need the actual scene camera, not a fish close-up.
 	_section("Scene")
-	_choices([["Showcase", "showcase"], ["Tank", "tank"]], care.state.view_mode, func(value): get_parent().set_view_mode(value))
+	_choices([["Flat", "showcase"], ["Aquarium", "tank"]], care.state.view_mode, func(value):
+		get_parent().set_view_mode(value)
+		_show_world())
 	_section("Viewpoint")
 	_choices([["Side", "side"], ["Pond · overhead", "pond"]], care.state.camera_view, func(value): get_parent().set_camera_view(value))
-	_section("Background")
-	_choices([["Solid", "solid"], ["Image", "image"]], care.state.backdrop_kind, func(value):
-		if value=="image" and care.state.backdrop_key.is_empty():
-			get_parent().choose_backdrop_file()
-		else: get_parent().set_backdrop_kind(value))
-	_button(modal_body, "Choose an image…", func(): get_parent().choose_backdrop_file())
-	_choices([["Fill screen", "cover"], ["Fit whole image", "contain"]], care.state.backdrop_fit, func(value): get_parent().set_backdrop_fit(value))
-	_colour_control("Backwall", "world", "backwall")
+	if care.state.view_mode == "showcase":
+		_section("Flat backdrop")
+		_choices([["Solid", "solid"], ["Image", "image"], ["Gradient", "gradient"]], care.state.backdrop_kind, func(value):
+			if value=="image" and care.state.backdrop_key.is_empty():
+				get_parent().choose_backdrop_file()
+			else:
+				get_parent().set_backdrop_kind(value)
+				_show_world())
+		match care.state.backdrop_kind:
+			"image":
+				_button(modal_body, "Choose an image…", func(): get_parent().choose_backdrop_file())
+				_choices([["Fill screen", "cover"], ["Fit whole image", "contain"]], care.state.backdrop_fit, func(value): get_parent().set_backdrop_fit(value))
+				_colour_control("Letterbox colour", "world", "backwall")
+			"gradient":
+				_choices([["Vertical", "vertical"], ["Diagonal", "diagonal"], ["Halo", "halo"]], care.state.gradient_shape, func(value): get_parent().set_gradient_shape(value))
+				for preset in preload("res://scripts/AquariumBackdrop.gd").GRADIENT_PRESETS:
+					_button(modal_body, preset, func(): get_parent().set_gradient_preset(preset))
+				_colour_control("First colour", "gradient", "gradient_top")
+				_colour_control("Middle colour", "gradient", "gradient_middle")
+				_colour_control("Last colour", "gradient", "gradient_bottom")
+			_:
+				_colour_control("Backdrop colour", "world", "backwall")
+	else:
+		_section("Aquarium preview")
+		_label(modal_body, "A physical little room with plants and substrate. Your Flat backdrop is kept separately.", 13, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_colour_control("Tank wall", "world", "backwall")
 	_button(modal_body, "Lighting  ›", _show_lighting)
 	_button(modal_body, "Depth & shadows  ›", _show_depth)
+	_section("Foreground frame target")
+	_choices([["Eco 30", "eco"], ["Balanced 60", "balanced"], ["Display rate", "display"]], care.state.foreground_rate, func(value): get_parent().set_foreground_rate(value), "foreground_")
 	_section("Wallpaper frame target")
 	_choices([["Eco 30", "eco"], ["Balanced 60", "balanced"], ["Display rate", "display"]], care.state.wallpaper_rate, func(value): get_parent().set_wallpaper_rate(value))
-	_label(modal_body, "Display rate may use more power; actual refresh is device and launcher dependent.", 13, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var meter := CheckButton.new()
+	meter.name = "frame_meter"
+	meter.text = "Show frame meter"
+	meter.custom_minimum_size.y = 48
+	meter.button_pressed = care.state.show_frame_meter
+	meter.toggled.connect(func(value): get_parent().set_frame_meter(value))
+	modal_body.add_child(meter)
+	_label(modal_body, "Frame meter shows engine FPS, target and physics rate in both app and wallpaper. It is not a display scanout measurement. High refresh is device/launcher dependent and can use more power.", 13, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if get_parent().wallpaper_bridge.supported():
 		_button(modal_body, "Set as live wallpaper", func(): get_parent().wallpaper_bridge.show_picker())
 
@@ -389,13 +418,13 @@ func _page_tabs(entries: Array, current: String) -> void:
 			button.add_theme_color_override("font_color", ACCENT)
 			button.add_theme_stylebox_override("normal", _box(Color("29453f"), Color("527a6b"), 12, 8))
 
-func _choices(entries: Array, current: String, action: Callable) -> void:
+func _choices(entries: Array, current: String, action: Callable, prefix := "") -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	modal_body.add_child(row)
 	for entry in entries:
 		var button := _button(row, entry[0], func(): action.call(entry[1]), 48)
-		button.name = "choice_" + entry[1]
+		button.name = "choice_" + prefix + entry[1]
 		button.toggle_mode = true
 		button.button_pressed = entry[1] == current
 		var group := row.get_meta("group") as ButtonGroup if row.has_meta("group") else null
@@ -415,12 +444,14 @@ func _colour_control(title: String, section: String, key: String, enable: CheckB
 	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var picker := ColorPickerButton.new()
 	picker.name = section + "_" + key
-	picker.color = Color.html(care.state.backwall if section == "world" else care.state.style[section][key])
+	picker.color = care.state.world_colour() if section == "world" else Color.html(care.state.get(key)) if section == "gradient" else Color.html(care.state.style[section][key])
 	picker.edit_alpha = false
 	picker.custom_minimum_size = Vector2(116, 48)
 	picker.color_changed.connect(func(value):
 		if section == "world":
 			get_parent().set_backwall(value)
+		elif section == "gradient":
+			get_parent().set_gradient_colour(key, value)
 		else:
 			if enable and not enable.button_pressed:
 				enable.button_pressed = true

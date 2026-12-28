@@ -8,6 +8,8 @@ const MAX_SOURCE_PIXELS := 32000000
 const MAX_SOURCE_SIDE := 8192
 var picture: TextureRect
 var backing: ColorRect
+var gradient_field: ColorRect
+var gradient_material: ShaderMaterial
 var loaded_key := ""
 var loaded_texture: ImageTexture
 func _ready():
@@ -24,6 +26,31 @@ func _ready():
 	# Anchors need a parent; a CanvasLayer uses the viewport.
 	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	picture.hide()
+	gradient_field = ColorRect.new()
+	gradient_field.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(gradient_field)
+	gradient_field.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gradient_material = ShaderMaterial.new()
+	gradient_material.shader = preload("res://shaders/FlatGradient.gdshader")
+	gradient_field.material = gradient_material
+	gradient_field.hide()
+
+const GRADIENT_PRESETS := {
+	"Moonlit reef": ["163a4e", "594176", "101828"],
+	"Sea glass": ["183c49", "457d76", "122c34"],
+	"Cherry dusk": ["66385d", "ad6c7b", "221736"],
+	"Golden shallows": ["8c6840", "c1a077", "334958"],
+	"Midnight ink": ["0b1524", "263c60", "090c19"],
+	"Orchid nebula": ["26355f", "69458e", "18142b"],
+}
+func apply_gradient(top: Color, middle: Color, bottom: Color, shape: String, dim: bool):
+	clear_image()
+	gradient_material.set_shader_parameter("top_colour", top)
+	gradient_material.set_shader_parameter("middle_colour", middle)
+	gradient_material.set_shader_parameter("bottom_colour", bottom)
+	gradient_material.set_shader_parameter("shape", 1 if shape == "diagonal" else 2 if shape == "halo" else 0)
+	gradient_material.set_shader_parameter("dim", 0.4 if dim else 1.0)
+	gradient_field.show()
 
 static func key_valid(key: String) -> bool:
 	if key.length() != 64: return false
@@ -71,6 +98,7 @@ static func import_image(path: String) -> Dictionary:
 	return {"ok":true,"key":key}
 
 func apply_image(key: String, fill: String, dim: bool, base_color: Color) -> bool:
+	gradient_field.hide()
 	if not key_valid(key):
 		clear_image()
 		return false
@@ -96,6 +124,7 @@ func apply_image(key: String, fill: String, dim: bool, base_color: Color) -> boo
 func clear_image():
 	picture.hide()
 	backing.hide()
+	if gradient_field: gradient_field.hide()
 
 
 static func _format(b: PackedByteArray) -> String:

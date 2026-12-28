@@ -18,6 +18,17 @@ var backwall := "14313eff"
 var backdrop_kind := "solid"
 var backdrop_key := ""
 var backdrop_fit := "cover"
+# Legacy backwall holds the Flat solid color. The physical aquarium can keep
+# its own color without discarding look choices when switching environments.
+var tank_backwall := ""
+var gradient_top := "163a4eff"
+var gradient_middle := "594176ff"
+var gradient_bottom := "101828ff"
+var gradient_shape := "vertical"
+
+func world_colour() -> Color:
+	return Color.html(tank_backwall if view_mode == "tank" and Color.html_is_valid(tank_backwall) else backwall)
+
 var model_variant := 0
 var personality := "curious"
 var live_fins := true
@@ -25,9 +36,14 @@ var fin_freedom := 2.2
 var fin_backend := "water"
 var motion_profile := "classic"
 var wallpaper_rate := "balanced"
+# Foreground previously requested 120 FPS; default to detected display rate
+# to preserve the high-refresh intent without forcing the wallpaper budget.
+var foreground_rate := "display"
+var show_frame_meter := false
 var style := preload("res://scripts/AquariumStyle.gd").defaults()
 
 func initialize(now: float) -> void:
+	if tank_backwall.is_empty(): tank_backwall = backwall
 	adopted_at = now
 	last_seen = now
 	remember("A little friendship begins.")
@@ -65,8 +81,8 @@ func to_data() -> Dictionary:
 		"last_seen": last_seen, "bond": bond, "snacks": snacks, "games": games,
 		"refreshes": refreshes, "resting": resting, "look": look,
 		"visits": visits, "journal": journal, "view_mode": view_mode, "camera_view": camera_view,
-		"backwall": backwall, "backdrop_kind": backdrop_kind, "backdrop_key": backdrop_key, "backdrop_fit": backdrop_fit, "model_variant": model_variant, "personality": personality,
-		"live_fins": live_fins, "fin_freedom": fin_freedom, "fin_backend": fin_backend, "motion_profile": motion_profile, "wallpaper_rate": wallpaper_rate, "style": style.duplicate(true)}
+		"backwall": backwall, "backdrop_kind": backdrop_kind, "backdrop_key": backdrop_key, "backdrop_fit": backdrop_fit, "tank_backwall": tank_backwall, "gradient_top": gradient_top, "gradient_middle": gradient_middle, "gradient_bottom": gradient_bottom, "gradient_shape": gradient_shape, "model_variant": model_variant, "personality": personality,
+		"live_fins": live_fins, "fin_freedom": fin_freedom, "fin_backend": fin_backend, "motion_profile": motion_profile, "wallpaper_rate": wallpaper_rate, "foreground_rate": foreground_rate, "show_frame_meter": show_frame_meter, "style": style.duplicate(true)}
 
 func from_data(data: Dictionary, now: float) -> void:
 	pet_name = str(data.get("pet_name", "Miso")).strip_edges().left(24)
@@ -86,11 +102,22 @@ func from_data(data: Dictionary, now: float) -> void:
 	backwall = str(data.get("backwall", "14313eff"))
 	if not Color.html_is_valid(backwall):
 		backwall = "14313eff"
-	backdrop_kind = "image" if str(data.get("backdrop_kind", "solid"))=="image" else "solid"
+	backdrop_kind = str(data.get("backdrop_kind", "solid"))
+	if backdrop_kind not in ["solid", "image", "gradient"]:
+		backdrop_kind = "solid"
+	tank_backwall = str(data.get("tank_backwall", backwall))
+	if not Color.html_is_valid(tank_backwall):
+		tank_backwall = backwall
+	gradient_top = _colour(data, "gradient_top", "163a4eff")
+	gradient_middle = _colour(data, "gradient_middle", "594176ff")
+	gradient_bottom = _colour(data, "gradient_bottom", "101828ff")
+	gradient_shape = str(data.get("gradient_shape", "vertical"))
+	if gradient_shape not in ["vertical", "diagonal", "halo"]:
+		gradient_shape = "vertical"
 	backdrop_key = str(data.get("backdrop_key", ""))
 	if not preload("res://scripts/AquariumBackdrop.gd").key_valid(backdrop_key):
 		backdrop_key = ""
-		backdrop_kind = "solid"
+		if backdrop_kind == "image": backdrop_kind = "solid"
 	backdrop_fit = "contain" if str(data.get("backdrop_fit", "cover"))=="contain" else "cover"
 	model_variant = clampi(int(data.get("model_variant", 0)), 0, 2)
 	personality = str(data.get("personality", "curious"))
@@ -100,6 +127,9 @@ func from_data(data: Dictionary, now: float) -> void:
 	wallpaper_rate = str(data.get("wallpaper_rate", "balanced"))
 	if wallpaper_rate not in ["eco", "balanced", "display"]:
 		wallpaper_rate = "balanced"
+	foreground_rate = str(data.get("foreground_rate","display"))
+	if foreground_rate not in ["eco","balanced","display"]: foreground_rate = "display"
+	show_frame_meter = data.get("show_frame_meter",false) == true
 	fin_freedom = clampf(float(data.get("fin_freedom", 2.2)), 0.5, 2.2)
 	style = preload("res://scripts/AquariumStyle.gd").sanitize(data.get("style", {}))
 	if personality not in ["curious", "calm", "dreamy"]:
@@ -110,6 +140,10 @@ func from_data(data: Dictionary, now: float) -> void:
 		for entry in entries.slice(0, 8):
 			journal.append(str(entry).left(100))
 	# Deliberately no offline decay, sickness, death, lost bond, or streaks.
+
+static func _colour(data: Dictionary, key: String, fallback: String) -> String:
+	var value := str(data.get(key, fallback))
+	return Color.html(value).to_html(false)+"ff" if Color.html_is_valid(value) else fallback
 
 func save_to(path: String) -> Error:
 	var temporary := path + ".tmp"
