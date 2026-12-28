@@ -1,0 +1,9 @@
+# Nightflight 0.17 — surfaces with character
+
+Birdie noticed that photographic mottling next to more expressive eye proportions felt mismatched. First diagnostic study compares natural, softened, Silk, Porcelain, Jewel and Velvet. The intended look is cleaner color masses with accents, not erasing the fins or making a plastic fish.
+
+For the two paid local rigs only, optional texture smoothing separates the broad pigment distribution from the fine source pattern. It lazily generates 128px and 48px textures from each original diffuse map (once per unique texture per resident; shared by all materials that reference the same original). No precomputed bitmap copies, raw source, or license keys are committed. Original finish bypasses both extra samples. Smooth and detail sliders are independent; existing fish color palettes still work. Surface-role masks soften the mouth and body more than fins. Normal intensity scales down with the smooth finish; shimmer/shine remain independently controllable. The dedicated eye materials retain original texture or 0.16 masked iris pigment.
+
+**UI**: Fish → Finish → Photographic, Soft, Silk, Jewel, Porcelain, Velvet. Fine tune Clean color masses and Scale and fin accents; Fish → Colour has matching Lapis coral, Porcelain blush, Jewel teal, Velvet dusk options (along with earlier colors). Existing saved look defaults to Photographic (no alteration). Palette changes preserve the finish; toggling finish never recreates fish or modifies care.
+
+Exact Godot 4.7.2 headless surface test passes both rigs: ranges, eye/body isolation, tiny texture limits, texture-cache stability through slider changes, palette retention, actual HUD, and wallpaper state/checksum. Previously verified eye and iris behavior is preserved. Diagnostic CPU image is not an actual Godot GPU frame. Verify compatibility renderer shader visually on user's Android; no physical refresh claim. No money spent.

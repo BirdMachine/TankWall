@@ -33,6 +33,7 @@ var fin_freedom := 2.2
 var eye_bones: Array[int] = []
 var eye_base_scales: Array[Vector3] = []
 var eye_scale := 1.0
+var soft_texture_cache: Dictionary = {}
 
 static func available(index := 0) -> bool:
 	return ResourceLoader.exists(MODELS[clampi(index, 0, 1)])
@@ -131,6 +132,8 @@ func _prepare_tree(node: Node) -> void:
 				material.set_shader_parameter("wet_style", 0.85 if eye else 0.65 if body else 0.4 if mouth else 0.18)
 				material.set_shader_parameter("tint", source.albedo_color)
 				material.set_meta("eye", eye)
+				material.set_meta("surface_role", 0 if body else 2 if mouth else 1)
+				material.set_shader_parameter("surface_role", 0 if body else 2 if mouth else 1)
 				var local_pivot: Vector3 = node.global_transform.affine_inverse() * model_root.global_transform * head_pivot
 				material.set_shader_parameter("head_pivot", local_pivot)
 				node.set_surface_override_material(surface, material)
@@ -211,6 +214,38 @@ func colour_materials() -> Array[ShaderMaterial]:
 			result.append(material)
 	return result
 
+func _make_soft_textures(texture: Texture2D) -> Array:
+	if not is_instance_valid(texture): return []
+	var key := texture.get_instance_id()
+	if soft_texture_cache.has(key): return soft_texture_cache[key]
+	# Low frequency texture fields at tiny sizes, generated once from the
+	# user's own locally installed textures. No large runtime derivative
+	# asset and no extra full-res taps per pixel or per-frame CPU filtering.
+	var source := texture.get_image()
+	if source == null or source.is_empty(): return []
+	if source.is_compressed() and source.decompress()!=OK: return []
+	var outputs: Array=[]
+	for side in [128,48]:
+		var image := source.duplicate() as Image
+		var factor := float(side)/maxi(image.get_width(),image.get_height())
+		var dimensions := Vector2i(maxi(1,roundi(image.get_width()*factor)),maxi(1,roundi(image.get_height()*factor)))
+		image.resize(dimensions.x,dimensions.y,Image.INTERPOLATE_LANCZOS)
+		outputs.append(ImageTexture.create_from_image(image))
+	soft_texture_cache[key]=outputs
+	return outputs
+
 func set_colour_style(style: Dictionary) -> void:
 	for material in colour_materials():
 		preload("res://scripts/AquariumStyle.gd").apply_material(material, style)
+		var smooth := clampf(float(style.get("surface_smooth",0.0)),0.0,1.0)
+		var detail := clampf(float(style.get("surface_detail",0.35)),0.0,1.0)
+		var cached: Array=[]
+		if smooth>0.001:
+			cached=_make_soft_textures(material.get_shader_parameter("albedo_texture"))
+		if cached.size()==2:
+			material.set_shader_parameter("soft_albedo",cached[0])
+			material.set_shader_parameter("broad_albedo",cached[1])
+			material.set_shader_parameter("finish_smooth",smooth)
+		else:
+			material.set_shader_parameter("finish_smooth",0.0)
+		material.set_shader_parameter("finish_detail",detail)

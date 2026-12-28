@@ -470,7 +470,19 @@ func _commit_style(section: String) -> void:
 	care.changed.emit()
 
 func choose_palette(palette_name: String) -> void:
-	care.state.style.fish = Style.palette(palette_name)
+	var prior: Dictionary=care.state.style.fish
+	var next := Style.palette(palette_name)
+	# Colour and physical surface finish are independent controls.
+	next.surface_smooth=prior.surface_smooth
+	next.surface_detail=prior.surface_detail
+	care.state.style.fish = next
+	_commit_style("fish")
+
+func choose_finish(preset: String) -> void:
+	if preset not in Style.FINISH_PRESETS: return
+	var settings: Array=Style.FINISH_PRESETS[preset]
+	care.state.style.fish.surface_smooth=settings[0]
+	care.state.style.fish.surface_detail=settings[1]
 	_commit_style("fish")
 
 func reset_lighting() -> void:

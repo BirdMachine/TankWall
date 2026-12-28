@@ -10,6 +10,12 @@ uniform float surface_roughness = 0.28;
 uniform float wet_style = 0.6;
 uniform vec4 iris_colour : source_color = vec4(0.894,0.910,0.816,1.0);
 uniform float iris_amount : hint_range(0.0,1.0) = 0.0;
+uniform sampler2D soft_albedo : source_color, filter_linear, repeat_enable;
+uniform sampler2D broad_albedo : source_color, filter_linear, repeat_enable;
+uniform float finish_smooth : hint_range(0.0,1.0) = 0.0;
+uniform float finish_detail : hint_range(0.0,1.0) = 0.35;
+// 0 body, 1 fin, 2 mouth. Eye materials never enable this finish.
+uniform int surface_role = 0;
 uniform float bend_yaw = 0.0;
 uniform float bend_pitch = 0.0;
 uniform vec3 head_pivot = vec3(0.0, 0.0, 3.4);
@@ -48,10 +54,34 @@ vec3 recolour_iris(vec3 src, vec2 uv) {
 	vec3 pigment=clamp(iris_colour.rgb*(0.63+0.70*lum)+src*0.12,0.0,1.0);
 	return mix(src,pigment,mask*iris_amount);
 }
+vec3 finish_colour(vec3 source,vec3 coarse,vec3 broad){
+	const vec3 weights=vec3(0.2126,0.7152,0.0722);
+	float lum=dot(coarse,weights);
+	float detail=dot(source-coarse,weights);
+	float detail_gain=finish_detail*(surface_role==1?1.32:1.0);
+	vec3 clean;
+	if(palette_enabled){
+		float warm=smoothstep(-0.02,0.17,broad.r-max(broad.g,broad.b));
+		if(surface_role==0) { warm*=0.57; }
+		else if(surface_role==2) { warm*=0.16; }
+		else { warm=0.18+0.82*warm; }
+		clean=mix(palette_base.rgb,palette_details.rgb,warm*palette_markings)*(0.77+0.25*lum)+vec3(detail*detail_gain);
+	} else {
+		clean=mix(coarse,broad,0.20)*0.75+vec3(0.13+detail*detail_gain);
+	}
+	float grey=dot(clean,weights);
+	return max(mix(vec3(grey),clean,palette_saturation),vec3(0.0))*palette_brightness;
+}
 void fragment() {
 	vec3 source=texture(albedo_texture, UV).rgb;
 	if (iris_amount>0.0) { source=recolour_iris(source,UV); }
-	ALBEDO = fish_colour(source) * tint.rgb;
+	vec3 colour=fish_colour(source);
+	if(finish_smooth>0.001){
+		vec3 coarse=texture(soft_albedo,UV).rgb;
+		vec3 broad=texture(broad_albedo,UV).rgb;
+		colour=mix(colour,finish_colour(source,coarse,broad),finish_smooth);
+	}
+	ALBEDO = colour * tint.rgb;
 	ROUGHNESS = surface_roughness;
 	METALLIC = 0.06;
 	SPECULAR = 0.55;
@@ -60,6 +90,6 @@ void fragment() {
 	EMISSION = fish_shimmer(abs(dot(normalize(NORMAL), normalize(VIEW))));
 	if (use_normal_map) {
 		NORMAL_MAP = texture(normal_texture, UV).rgb;
-		NORMAL_MAP_DEPTH = normal_depth;
+		NORMAL_MAP_DEPTH = normal_depth*mix(1.0,0.28+0.50*finish_detail,finish_smooth);
 	}
 }

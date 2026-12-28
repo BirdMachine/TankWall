@@ -383,6 +383,17 @@ func _show_looks() -> void:
 func _show_finish() -> void:
 	_open_page("Colour & finish", "A little sheen, or a softer, quieter finish.")
 	_fish_tabs("Finish")
+	if care.state.model_variant<2 and GusaiAdapter.available(care.state.model_variant):
+		_section("Surface finish")
+		var finishes:=GridContainer.new()
+		finishes.columns=2
+		finishes.add_theme_constant_override("h_separation",8)
+		modal_body.add_child(finishes)
+		for name in Style.FINISH_PRESETS:
+			_button(finishes,name,func():get_parent().choose_finish(name);_show_finish(),46)
+		_style_slider("Clean color masses","fish","surface_smooth",0,1,.05)
+		_style_slider("Scale and fin accents","fish","surface_detail",0,1,.05)
+		_label(modal_body,"Flatter color, finer detail. Combine these finishes with any palette.",13,MUTED).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	_colour_control("Shimmer colour", "fish", "shimmer")
 	_style_slider("Shimmer", "fish", "shimmer_amount", 0, 1, 0.05)
 	_style_slider("Shine", "fish", "shine", 0, 1, 0.05)
