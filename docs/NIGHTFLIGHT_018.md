@@ -1,0 +1,11 @@
+# Nightflight 0.18 — individual curiosity and a variable gait
+
+Follow-up to the eye and texture refinements. Betta 120Hz is the reference app's name; display rate is an optional preference, not the project's target.
+
+Each resident's adoption seed now derives a stable eye-side preference and an independent stroke-coast phase. Inspired by the observed [individual lateralized eye use during betta social displays](https://pubmed.ncbi.nlm.nih.gov/8804671/), Fluid can notice a nearby ripple exactly once, ease into a broadside inspection and settle into a pectoral-powered hover before resuming its route. This is gentler game behavior inspired by biology, not a claim that bettas always respond to a tap that way. Interest expires; distant stimuli do not teleport the fish. Rest, follow, changed bounds and a committed pivot take priority. All residual drift stays along the visible nose, with clearance clipping before reaching glass.
+
+The Fluid stroke phase now follows a slow, smoothly varying bout envelope: power strokes, coast and occasional changes in cadence rather than a short repeating metronome. Follow/dart and pivot gates preserve turn motion; Classic is unchanged. The effect is individual but deterministic and independent of the old brain RNG sequence.
+
+Exact Godot 4.7.2 suites passed: new six-case individual-inspection test at 30/60/120 simulation ticks, living tank, whole-fish-reversal and 16 wall cases, 90-second 60/125 simulation soak for both variants, pectoral feathering, Classic swim regression, companion. Both rigs hover through a 2.2-second near-stimulus sequence at every tested simulation step; opposite adoption seeds produce opposite presentation headings. All soak trajectories bounded, zero invalid poses, five brain labels, head error below 0.000001 simulation units. Prior checkpoint has nine appearance/app preference tests. Actual Android compatibility renderer, native wallpaper installation and physical display rate still need a real phone test.
+
+Private diagnostic capture uses actual simulated bone matrices; video uses a CPU mesh renderer with illustrative Jewel/Velvet colors, not a device recording. Never commit or publicly redistribute licensed model data or render traces. Full 3D aquascaping remains a separate future system.

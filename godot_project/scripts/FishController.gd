@@ -42,6 +42,9 @@ var resting := false
 var model_variant := 2
 var whole_fish_study := false
 var stroke_phase := 0.0
+var stroke_bout := 1.0
+var inspection_left := 0.0
+var inspection_heading := Vector3.RIGHT
 var brain: Node
 
 func _ready() -> void:
@@ -96,11 +99,22 @@ func _set_placeholder_visible(value: bool) -> void:
 		if node is VisualInstance3D:
 			node.visible = value
 
+# A slowly varying stroke/coast envelope rather than a loop at one cadence.
+# Two incommensurate time scales give bouts of different lengths. Stable
+# individual offsets are independent of the animation/behavior random draws.
+func bout_gain(time:float,offset:float)->float:
+	var beat:=sin(time*1.43+offset+0.69*sin(time*0.37+offset*0.41))
+	return smoothstep(-0.45,0.64,beat)
+
 func _physics_process(delta: float) -> void:
 	if whole_fish_study:
+		stroke_bout=bout_gain(gait_time,brain.stroke_offset if brain else float(lane))
 		var frequency := lerpf(0.55, 1.65, clampf(speed / maxf(sprint_speed, 0.01), 0.0, 1.0))
+		if not follow_active and not pivot.active():
+			frequency*=lerpf(0.80,1.10,stroke_bout)
 		stroke_phase = fposmod(stroke_phase + TAU * frequency * delta, TAU)
 	if resting:
+		_cancel_inspection()
 		# A rest interruption can arrive mid-pivot via the companion, an
 		# automation or a future motion API. Never retain its stale heading
 		# to resume after the fish has levelled out.
@@ -123,6 +137,17 @@ func _physics_process(delta: float) -> void:
 		return
 	retarget_time -= delta
 	gait_time += delta
+	if whole_fish_study and brain and not follow_active and not pivot.active() and departure_distance<=0.0:
+		if inspection_left<=0.0:
+			var inspection:Dictionary=brain.try_inspection(position,heading,swim_bounds_min,swim_bounds_max,turn_rate)
+			if not inspection.is_empty():
+				inspection_left=inspection.duration
+				inspection_heading=inspection.heading
+		if inspection_left>0.0:
+			_inspect_step(delta)
+			return
+	else:
+		_cancel_inspection()
 	next_pause -= delta
 	if next_pause <= 0.0 and not follow_active:
 		pause_time = rng.randf_range(0.65, 1.5)
@@ -184,7 +209,7 @@ func _physics_process(delta: float) -> void:
 			# The same traveling-wave phase governs the body's stroke and its
 			# thrust envelope. Pectorals retain authored low-effort motion.
 			var thrust_pulse := smoothstep(0.15, 0.92, absf(cos(stroke_phase - 2.2)))
-			var propulsion := sprint_speed * lerpf(0.72, 1.0, thrust_pulse) if follow_active else cruise_speed * lerpf(0.39, 1.0, thrust_pulse)
+			var propulsion := sprint_speed * lerpf(0.72, 1.0, thrust_pulse) if follow_active else cruise_speed * lerpf(0.39, 1.0, thrust_pulse)*lerpf(0.71,1.09,stroke_bout)
 			requested_speed = propulsion * arrival * turn_throttle
 		if pause_time > 0.0 and not follow_active:
 			requested_speed = cruise_speed * 0.025
@@ -230,6 +255,34 @@ func _physics_process(delta: float) -> void:
 	_keep_inside_bounds()
 	_apply_swim_orientation(delta)
 	_update_animation_speed()
+
+func _cancel_inspection()->void:
+	if inspection_left<=0.0:return
+	inspection_left=0.0
+	if brain:brain.end_inspection()
+	retarget_time=0.0
+
+func _inspect_step(delta:float)->void:
+	# Slow to hover, while yawing naturally to present the preferred eye.
+	# Any residual forward travel still obeys glass clearance and nose axis.
+	var prior:=heading
+	_turn_heading_toward(inspection_heading,turn_rate,delta)
+	speed=move_toward(speed,0.0,maxf(acceleration*2.0,1.0)*delta)
+	speed=minf(speed,maxf(0.0,_forward_clearance(heading)-0.025)/maxf(delta,0.0001))
+	position+=heading*speed*delta
+	_keep_inside_bounds()
+	var axis:=prior.cross(heading)
+	yaw_rate=lerpf(yaw_rate,axis.normalized().y*prior.angle_to(heading)/maxf(delta,0.0001),1.0-exp(-8.0*delta))
+	pitch_rate=lerpf(pitch_rate,(heading.y-prior.y)/maxf(delta,0.0001),1.0-exp(-6.0*delta))
+	thrust_effort=lerpf(thrust_effort,0.035+minf(absf(yaw_rate)*0.14,0.20),1.0-exp(-6.0*delta))
+	pivot.cooldown=maxf(0.0,pivot.cooldown-delta)
+	_apply_swim_orientation(delta)
+	_update_animation_speed()
+	inspection_left-=delta
+	if inspection_left<=0.0:
+		inspection_left=0.0
+		if brain:brain.end_inspection()
+		retarget_time=0.0
 
 func _turn_heading_toward(target_dir: Vector3, radians_per_second: float, delta: float) -> void:
 	if target_dir.length_squared() < 0.0001:
@@ -359,6 +412,8 @@ func _clamp_to_bounds(value: Vector3) -> Vector3:
 	)
 
 func set_follow_target(world_target: Vector3, active := true) -> void:
+	if active:
+		_cancel_inspection()
 	follow_target = _clamp_to_bounds(world_target)
 	follow_active = active
 
@@ -367,6 +422,7 @@ func clear_follow_target() -> void:
 	retarget_time = 0.0
 
 func set_swim_bounds(minimum: Vector3, maximum: Vector3) -> void:
+	_cancel_inspection()
 	swim_bounds_min = minimum
 	swim_bounds_max = maximum
 	position = _clamp_to_bounds(position)
