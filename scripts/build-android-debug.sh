@@ -30,4 +30,16 @@ cd "$PROJECT"
 godot --headless --editor --quit --path .
 godot --headless --path . --export-debug "Android" "$OUT"
 
+python3 - "$OUT" <<'PYAPK'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as apk:
+    names = set(apk.namelist())
+    for engine in sorted(n for n in names if n.startswith("lib/") and n.endswith("/libgodot_android.so")):
+        runtime = engine.rsplit("/", 1)[0] + "/libc++_shared.so"
+        if runtime not in names:
+            raise SystemExit(f"Missing C++ runtime in APK: {runtime}")
+    if not any(n.startswith("lib/") and n.endswith("/libgodot_android.so") for n in names):
+        raise SystemExit("APK is missing the Android Godot engine")
+PYAPK
+
 echo "APK written to $OUT"
