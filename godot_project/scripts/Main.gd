@@ -384,6 +384,41 @@ func apply_fish_colours() -> void:
 		if fish.rig_adapter and fish.rig_adapter.has_method("set_colour_style"):
 			fish.rig_adapter.set_colour_style(care.state.style.fish)
 
+func apply_fish_shape() -> void:
+	if care == null: return
+	for fish in fish_nodes:
+		if fish.rig_adapter and fish.rig_adapter.has_method("set_eye_scale"):
+			fish.rig_adapter.set_eye_scale(care.state.eye_scale)
+		if fish.rig_adapter and fish.rig_adapter.has_method("set_iris_style"):
+			fish.rig_adapter.set_iris_style(Color.html(care.state.iris_colour),care.state.iris_amount)
+
+func set_iris_colour(colour: Color) -> void:
+	care.state.iris_colour = colour.to_html(false)+"ff"
+	if care.state.iris_amount <= 0.001: care.state.iris_amount=0.92
+	apply_fish_shape()
+	care.queue_preferences_save()
+	care.changed.emit()
+
+func set_iris_amount(value: float) -> void:
+	care.state.iris_amount = clampf(value,0.0,1.0) if is_finite(value) else 0.0
+	apply_fish_shape()
+	care.queue_preferences_save()
+	care.changed.emit()
+
+func set_iris_preset(name: String) -> void:
+	var presets: Dictionary=preload("res://scripts/IrisStyle.gd").PRESETS
+	if name=="Original":
+		set_iris_amount(0.0)
+	elif name in presets:
+		care.state.iris_colour=presets[name]+"ff"
+		set_iris_amount(0.92)
+
+func set_eye_scale(value: float) -> void:
+	care.state.eye_scale = clampf(value, 1.0, 1.24) if is_finite(value) else 1.0
+	apply_fish_shape()
+	care.queue_preferences_save()
+	care.changed.emit()
+
 func apply_lighting() -> void:
 	if care == null:
 		return

@@ -30,6 +30,9 @@ var native_cloth = preload("res://scripts/NativeFinCloth.gd").new()
 var fin_backend := "water"
 var live_fins := true
 var fin_freedom := 2.2
+var eye_bones: Array[int] = []
+var eye_base_scales: Array[Vector3] = []
+var eye_scale := 1.0
 
 static func available(index := 0) -> bool:
 	return ResourceLoader.exists(MODELS[clampi(index, 0, 1)])
@@ -75,6 +78,14 @@ func attach_to(host: Node3D) -> bool:
 				forward = forward.normalized()
 				study_align_yaw = -atan2(forward.x, forward.z)
 				study_spine.model_right = Vector3.UP.cross(forward).normalized()
+	# Both current paid rigs have isolated, unanimated leaf joints for
+	# the eyeballs. Retain their authored signed scales (the right is
+	# mirrored); never scale the head or accumulate the morph each tick.
+	for eye_name in ["Right Eyes", "Left Eyes"]:
+		var eye_id := skeleton.find_bone(eye_name)
+		if eye_id >= 0 and skeleton.get_bone_children(eye_id).is_empty():
+			eye_bones.append(eye_id)
+			eye_base_scales.append(skeleton.get_bone_pose_scale(eye_id))
 	_prepare_tree(model_root)
 	fin_physics.configure(skeleton)
 	if whole_fish_study:
@@ -129,12 +140,32 @@ func _prepare_tree(node: Node) -> void:
 	for child in node.get_children():
 		_prepare_tree(child)
 
+func set_iris_style(colour: Color, amount: float) -> void:
+	# Only the two dedicated eye mesh materials in this known rig carry
+	# the iris atlas; no palette or geometry changes affect other surfaces.
+	for material in materials:
+		if material.get_meta("eye",false):
+			material.set_shader_parameter("iris_colour",colour)
+			material.set_shader_parameter("iris_amount",clampf(amount,0.0,1.0) if is_finite(amount) else 0.0)
+
+func set_eye_scale(value: float) -> void:
+	eye_scale = clampf(value, 1.0, 1.24) if is_finite(value) else 1.0
+	_apply_eye_scale()
+
+func _apply_eye_scale() -> void:
+	if not is_instance_valid(skeleton): return
+	for i in eye_bones.size():
+		var desired := eye_base_scales[i] * eye_scale
+		if not skeleton.get_bone_pose_scale(eye_bones[i]).is_equal_approx(desired):
+			skeleton.set_bone_pose_scale(eye_bones[i], desired)
+
 func update_pose(delta := 0.0) -> void:
 	# Godot's native skinning retains the source's non-unit bind transforms.
 	# Strip clip locomotion at the root; the production controller owns travel.
 	if root_bone >= 0:
 		skeleton.set_bone_pose_position(root_bone, root_position)
 		skeleton.set_bone_pose_rotation(root_bone, root_rotation)
+	_apply_eye_scale()
 	if whole_fish_study:
 		study_spine.apply(skeleton, delta, study_curve, speed_ratio)
 		study_fin_intent.apply(skeleton, fin_physics.rays, delta, study_spine.curve.length(), speed_ratio)

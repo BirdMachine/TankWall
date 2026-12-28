@@ -164,6 +164,7 @@ func choose_look(index: int) -> void:
 func _apply_appearance() -> void:
 	get_parent().set_fish_tint(LOOKS[state.look])
 	get_parent().apply_fish_colours()
+	get_parent().apply_fish_shape()
 
 func _apply_rest() -> void:
 	var pet := fish()
@@ -215,7 +216,7 @@ func reload_from_disk() -> void:
 		get_parent().refresh_motion_profile()
 	if prior.wallpaper_rate != state.wallpaper_rate or prior.foreground_rate != state.foreground_rate or prior.show_frame_meter != state.show_frame_meter:
 		get_parent().apply_render_rate()
-	if prior.look != state.look or prior.style.fish != state.style.fish:
+	if prior.look != state.look or prior.style.fish != state.style.fish or prior.eye_scale != state.eye_scale or prior.iris_colour != state.iris_colour or prior.iris_amount != state.iris_amount:
 		_apply_appearance()
 	if prior.resting != state.resting:
 		_apply_rest()

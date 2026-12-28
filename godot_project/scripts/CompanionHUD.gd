@@ -259,6 +259,23 @@ func _show_fish() -> void:
 		var detail := _label(stack, entry.detail, 12, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_label(stack, "Selected" if selected else "Choose", 12, ACCENT if selected else GOLD)
+	if care.state.model_variant < 2 and GusaiAdapter.available(care.state.model_variant):
+		_section("A little character")
+		var eyes := _slider("Eye size", care.state.eye_scale, 1.0, 1.24, 0.01, func(value): get_parent().set_eye_scale(value), "×")
+		eyes.name = "eye_scale"
+		_label(modal_body, "A gentle shape change, not a different face. Reset to 1.00× for the original.", 13, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_section("Iris pigment")
+		var iris_grid := GridContainer.new()
+		iris_grid.columns=2
+		iris_grid.add_theme_constant_override("h_separation",8)
+		modal_body.add_child(iris_grid)
+		for preset in preload("res://scripts/IrisStyle.gd").PRESETS:
+			_button(iris_grid,preset,func(): get_parent().set_iris_preset(preset); _show_fish(),46)
+		_button(iris_grid,"Original",func(): get_parent().set_iris_preset("Original"); _show_fish(),46)
+		_colour_control("Iris color", "iris", "iris_colour")
+		var pigment := _slider("Pigment strength",care.state.iris_amount,0,1,0.05,func(value):get_parent().set_iris_amount(value))
+		pigment.name = "iris_amount"
+		_label(modal_body,"The coloured ring changes; the pupil and eye highlight stay natural.",13,MUTED).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
 func _show_world() -> void:
 	_open_page("Your world", "One little fish, two different worlds.")
@@ -444,7 +461,7 @@ func _colour_control(title: String, section: String, key: String, enable: CheckB
 	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var picker := ColorPickerButton.new()
 	picker.name = section + "_" + key
-	picker.color = care.state.world_colour() if section == "world" else Color.html(care.state.get(key)) if section == "gradient" else Color.html(care.state.style[section][key])
+	picker.color = care.state.world_colour() if section == "world" else Color.html(care.state.get(key)) if section in ["gradient","iris"] else Color.html(care.state.style[section][key])
 	picker.edit_alpha = false
 	picker.custom_minimum_size = Vector2(116, 48)
 	picker.color_changed.connect(func(value):
@@ -452,6 +469,8 @@ func _colour_control(title: String, section: String, key: String, enable: CheckB
 			get_parent().set_backwall(value)
 		elif section == "gradient":
 			get_parent().set_gradient_colour(key, value)
+		elif section == "iris":
+			get_parent().set_iris_colour(value)
 		else:
 			if enable and not enable.button_pressed:
 				enable.button_pressed = true
